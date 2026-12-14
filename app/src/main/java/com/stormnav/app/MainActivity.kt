@@ -103,6 +103,7 @@ class MainActivity : Activity(), LocationListener, TextToSpeech.OnInitListener {
     private var lastAnnouncedStep = -1
     private var lastReminderStep = -1
     private var routeActive = false
+    private var keepScreenPref = true
     private var routeDestinationName = ""
     private var routeDestination: Place? = null
     private var routeGeometry: JSONArray? = null
@@ -254,6 +255,7 @@ class MainActivity : Activity(), LocationListener, TextToSpeech.OnInitListener {
         cursorPos = prefs.getFloat("cursorPos", 0.8f)
         conditionWarnings = prefs.getBoolean("conditionWarnings", true)
         trafficOn = prefs.getBoolean("trafficOn", true)
+        keepScreenPref = prefs.getBoolean("keepScreenOn", true)
         stormAlertMode = prefs.getString("stormAlerts", "severe") ?: "severe"
         HudStyle.setTheme(prefs.getString("theme", null)); HudStyle.setRoute(prefs.getString("routeColor", null))
         locationManager = getSystemService(Context.LOCATION_SERVICE) as LocationManager
@@ -1126,6 +1128,10 @@ class MainActivity : Activity(), LocationListener, TextToSpeech.OnInitListener {
             showGauges = i == 0; prefs.edit().putBoolean("showGauges", showGauges).apply()
             leftColumn.visibility = if (showGauges) View.VISIBLE else View.GONE
         }
+        p.choice(listOf("Screen stays on", "Let screen sleep"), if (keepScreenPref) 0 else 1) { i ->
+            keepScreenPref = i == 0; prefs.edit().putBoolean("keepScreenOn", keepScreenPref).apply(); updateScreenOn()
+        }
+        p.note("While you're driving, navigating or waiting out a storm, the screen stays on. Turn this off to let it sleep.")
 
         p.section("Units")
         val unitList = listOf(UnitSystem.IMPERIAL, UnitSystem.METRIC, UnitSystem.BOTH)
@@ -1445,7 +1451,7 @@ class MainActivity : Activity(), LocationListener, TextToSpeech.OnInitListener {
         routeAvgSpeedMps = if (durationSec > 0) routeTotalM / durationSec else 0.0
         routeVia = via
         routeViaAlongM = via?.let { StormPlanner.nearestOnRoute(routePoints, routeCum, it).second } ?: 0.0
-        window.decorView.keepScreenOn = true
+        updateScreenOn()
         if (steps.size <= 1) setBannerMessage("Continue to destination")
         renderHud()
         val bounds = geometryBounds(geometry)
@@ -1576,7 +1582,7 @@ class MainActivity : Activity(), LocationListener, TextToSpeech.OnInitListener {
                     else "You have arrived at $routeDestinationName")
                 if (autoPark && !waitMode && !chaseMode && routeDestinationName != "Your parked car") saveParking(location, auto = true)
                 routeActive = false
-                window.decorView.keepScreenOn = false
+                updateScreenOn()
             }
         } else {
             if (distance <= 500f && lastAnnouncedStep != currentStepIndex) announceStep(currentStepIndex)
@@ -1957,8 +1963,8 @@ class MainActivity : Activity(), LocationListener, TextToSpeech.OnInitListener {
         routeIncidents = emptyList(); incidentsKnown = false; routeTrafficDelayS = 0.0
         radarCheckGeneration++
         radarSegments = null; radarSummary = ""; nwsSummary = ""; nwsDetails = emptyList(); destTempSummary = ""; lastRadarSpoken = ""
-        window.decorView.keepScreenOn = false
         routeActive = false
+        updateScreenOn()
         offRoute = false
         rerouteInProgress = false
         offRouteFixes = 0
@@ -2313,8 +2319,14 @@ class MainActivity : Activity(), LocationListener, TextToSpeech.OnInitListener {
     }
 
     /** Route to [stop] (if any), then keep re-checking radar on the way to [finalDest]. */
+    /** Screen stays on while navigating, waiting out a storm, or chasing a cell (unless the user turned it off). */
+    private fun updateScreenOn() {
+        window.decorView.keepScreenOn = keepScreenPref && (routeActive || waitMode || chaseMode)
+    }
+
     private fun startWaiting(finalDest: Place, stop: PlaceResult?) {
         waitMode = true
+        updateScreenOn()
         waitFinalDestination = finalDest
         waitStopName = stop?.name ?: ""
         waitStartedAt = System.currentTimeMillis()
@@ -2332,6 +2344,7 @@ class MainActivity : Activity(), LocationListener, TextToSpeech.OnInitListener {
 
     private fun endWait() {
         waitMode = false
+        updateScreenOn()
         waitFinalDestination = null
         waitStopName = ""
         ui.removeCallbacks(waitCheck)
@@ -2754,6 +2767,7 @@ class MainActivity : Activity(), LocationListener, TextToSpeech.OnInitListener {
     private fun beginChase(cell: StormCell, motion: Motion?, grid: LevelGrid) {
         endWait()
         chaseMode = true
+        updateScreenOn()
         chaseCell = cell; chaseMotion = motion; chaseGrid = grid
         chaseUpdatedAt = System.currentTimeMillis()
         speak("Storm chase started. Stay safe.")
@@ -2827,6 +2841,7 @@ class MainActivity : Activity(), LocationListener, TextToSpeech.OnInitListener {
 
     private fun endChase() {
         chaseMode = false
+        updateScreenOn()
         chaseCell = null
         ui.removeCallbacks(chaseCheck)
         chaseMarker?.let { if (::map.isInitialized) map.removeMarker(it) }
@@ -2901,7 +2916,7 @@ class MainActivity : Activity(), LocationListener, TextToSpeech.OnInitListener {
     override fun onProviderDisabled(provider: String) {}
     override fun onStart() { super.onStart(); mapView.onStart() }
     override fun onResume() {
-        super.onResume(); mapView.onResume(); requestGpsIfPermitted()
+        super.onResume(); mapView.onResume(); requestGpsIfPermitted(); updateScreenOn()
         ui.removeCallbacks(weatherRecheck); ui.postDelayed(weatherRecheck, WEATHER_RECHECK_MS)
         ui.removeCallbacks(stormWatch); ui.postDelayed(stormWatch, 8_000)
         ui.removeCallbacks(radarPulse); ui.post(radarPulse)
