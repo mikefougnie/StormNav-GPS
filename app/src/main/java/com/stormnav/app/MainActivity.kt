@@ -197,6 +197,7 @@ class MainActivity : Activity(), LocationListener, TextToSpeech.OnInitListener {
     private lateinit var remainTime: TextView
     private lateinit var remainDist: TextView
     private lateinit var leftColumn: LinearLayout
+    private lateinit var cardColumn: LinearLayout
     private lateinit var rightColumn: LinearLayout
     private lateinit var rainGauge: GaugeView
     private lateinit var windGauge: GaugeView
@@ -558,7 +559,9 @@ class MainActivity : Activity(), LocationListener, TextToSpeech.OnInitListener {
         boltGlyph = GlyphView(this, GlyphView.Glyph.BOLT)
         stormCard.addView(boltGlyph)
         stormCard.addView(stormText, LinearLayout.LayoutParams(0, -2, 1f))
-        rightColumn.addView(speedo); rightColumn.addView(etaCard); rightColumn.addView(stormCard)
+        cardColumn = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        cardColumn.addView(etaCard); cardColumn.addView(stormCard)
+        rightColumn.addView(speedo); rightColumn.addView(cardColumn)
         hudRoot.addView(rightColumn)
 
         // Bottom: status line (radar / NWS summary) and the Menu pill
@@ -643,6 +646,7 @@ class MainActivity : Activity(), LocationListener, TextToSpeech.OnInitListener {
         banner.background = HudStyle.panel(this, 2.6f * u)
         sizeBanner(9f * u, 6.6f * u, 7.2f * u, 7.2f * u, 5.6f * u, 4.4f * u, 1.6f * u, showExtras = true)
 
+        leftColumn.orientation = LinearLayout.VERTICAL
         leftColumn.layoutParams = FrameLayout.LayoutParams(dpf(gauge), -2, Gravity.TOP or Gravity.START).apply {
             setMargins(insetLeft + px(2.4f), insetTop + px(5.5f), 0, 0)
         }
@@ -652,7 +656,9 @@ class MainActivity : Activity(), LocationListener, TextToSpeech.OnInitListener {
         // The banner starts under the first gauge, so the gauges draw on top of it.
         hudRoot.bringChildToFront(leftColumn)
 
+        rightColumn.orientation = LinearLayout.VERTICAL
         rightColumn.gravity = Gravity.CENTER_HORIZONTAL
+        cardColumn.layoutParams = LinearLayout.LayoutParams(-1, -2)
         rightColumn.layoutParams = FrameLayout.LayoutParams(px(44f), -2, Gravity.TOP or Gravity.END).apply {
             setMargins(0, insetTop + px(15.2f), insetRight + px(1.5f), 0)
         }
@@ -691,11 +697,15 @@ class MainActivity : Activity(), LocationListener, TextToSpeech.OnInitListener {
     }
 
     private fun layoutPortrait(wDp: Float, hDp: Float) {
-        val d = resources.displayMetrics.density
         val bannerH = 64f
-        val gauge = min(min(wDp * 0.25f, (hDp - bannerH - 40f - (insetTop + insetBottom) / d) / 3.05f), 150f)
-        val speedSize = gauge * 1.32f
         val gap = 6
+        // Three weather gauges across the top, just under the banner.
+        val gauge = min((wDp - 28f) / 3f, 140f)
+        // Speedometer along the bottom, with ETA and storm timer stacked beside it.
+        val speedSize = min(wDp * 0.36f, 150f)
+        val cardScale = (speedSize / 140f).coerceIn(0.7f, 1.2f)
+        val bottomRow = dp(66) + insetBottom
+        val gaugesBottom = dp(6) + insetTop + dpf(bannerH) + dp(gap) + dpf(gauge)
 
         banner.layoutParams = FrameLayout.LayoutParams(-1, dpf(bannerH), Gravity.TOP).apply {
             setMargins(dp(8) + insetLeft, dp(6) + insetTop, dp(8) + insetRight, 0)
@@ -704,26 +714,29 @@ class MainActivity : Activity(), LocationListener, TextToSpeech.OnInitListener {
         banner.background = HudStyle.panel(this, 18f)
         sizeBanner(40f, 0f, 0f, 22f, 16f, 13f, 8f, showExtras = false)
 
-        leftColumn.layoutParams = FrameLayout.LayoutParams(dpf(gauge), -2, Gravity.TOP or Gravity.START).apply {
-            setMargins(dp(4) + insetLeft, dp(6) + insetTop + dpf(bannerH) + dp(gap), 0, 0)
+        leftColumn.orientation = LinearLayout.HORIZONTAL
+        leftColumn.layoutParams = FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
+            setMargins(0, dp(6) + insetTop + dpf(bannerH) + dp(gap), 0, 0)
         }
         listOf(rainGauge, windGauge, tempGauge).forEach {
-            it.layoutParams = LinearLayout.LayoutParams(dpf(gauge), dpf(gauge)).apply { setMargins(0, 0, 0, -dp(3)) }
+            it.layoutParams = LinearLayout.LayoutParams(dpf(gauge), dpf(gauge)).apply { setMargins(0, 0, -dp(4), 0) }
         }
 
-        rightColumn.gravity = Gravity.END
-        rightColumn.layoutParams = FrameLayout.LayoutParams(dpf(speedSize * 1.05f), -2, Gravity.TOP or Gravity.END).apply {
-            setMargins(0, dp(6) + insetTop + dpf(bannerH) + dp(gap), dp(8) + insetRight, 0)
+        // Bottom row: speedometer, with ETA above the storm timer beside it.
+        rightColumn.orientation = LinearLayout.HORIZONTAL
+        rightColumn.gravity = Gravity.CENTER_VERTICAL
+        rightColumn.layoutParams = FrameLayout.LayoutParams(-1, dpf(speedSize), Gravity.BOTTOM).apply {
+            setMargins(dp(8) + insetLeft, 0, dp(8) + insetRight, bottomRow)
         }
-        speedo.layoutParams = LinearLayout.LayoutParams(dpf(speedSize), dpf(speedSize)).apply { gravity = Gravity.END }
-        etaCard.layoutParams = LinearLayout.LayoutParams(-1, dpf(gauge * 0.56f)).apply { setMargins(0, dp(gap), 0, 0) }
-        stormCard.layoutParams = LinearLayout.LayoutParams(-1, dpf(gauge * 0.62f)).apply { setMargins(0, dp(gap), 0, 0) }
+        speedo.layoutParams = LinearLayout.LayoutParams(dpf(speedSize), dpf(speedSize)).apply { gravity = Gravity.CENTER_VERTICAL }
+        cardColumn.layoutParams = LinearLayout.LayoutParams(0, -1, 1f).apply { setMargins(dp(gap), 0, 0, 0) }
+        etaCard.layoutParams = LinearLayout.LayoutParams(-1, 0, 1f)
+        stormCard.layoutParams = LinearLayout.LayoutParams(-1, 0, 1f).apply { setMargins(0, dp(gap), 0, 0) }
         etaCard.setPadding(dp(10), dp(4), dp(10), dp(4)); stormCard.setPadding(dp(8), dp(4), dp(10), dp(4))
         etaCard.background = HudStyle.panel(this, 14f)
         stormCard.background = HudStyle.panel(this, 14f, HudStyle.STORM_PURPLE, 3f)
-        flagGlyph.layoutParams = LinearLayout.LayoutParams(dpf(gauge * 0.3f), dpf(gauge * 0.3f))
-        boltGlyph.layoutParams = LinearLayout.LayoutParams(dpf(gauge * 0.26f), dpf(gauge * 0.36f))
-        val cardScale = (gauge / 100f).coerceIn(0.75f, 1.3f)
+        flagGlyph.layoutParams = LinearLayout.LayoutParams(dpf(speedSize * 0.2f), dpf(speedSize * 0.2f))
+        boltGlyph.layoutParams = LinearLayout.LayoutParams(dpf(speedSize * 0.18f), dpf(speedSize * 0.25f))
         etaLabel.sizeDp(13f * cardScale); etaValue.sizeDp(22f * cardScale)
         stormTitle.sizeDp(13f * cardScale); stormValue.sizeDp(24f * cardScale)
 
@@ -733,22 +746,21 @@ class MainActivity : Activity(), LocationListener, TextToSpeech.OnInitListener {
         menuButton.layoutParams = FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
             setMargins(0, 0, 0, dp(10) + insetBottom)
         }
-        // Portrait is too narrow to sit beside Menu: bottom-left corner, above the map credits.
+        // Recenter sits above the bottom row, in the bottom-left corner.
         recenterButton.layoutParams = FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START).apply {
-            setMargins(dp(10) + insetLeft, 0, 0, dp(44) + insetBottom)
+            setMargins(dp(10) + insetLeft, 0, 0, bottomRow + dpf(speedSize) + dp(8))
         }
         recenterButton.sizeDp(16f)
         recenterButton.translationX = 0f
         radarBadge.layoutParams = FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
-            setMargins(0, dp(6) + insetTop + dpf(bannerH) + dp(6), 0, 0)
+            setMargins(0, gaugesBottom + dp(4), 0, 0)
         }
         conditionsChip.layoutParams = FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
-            setMargins(dpf(gauge) + dp(10), dp(6) + insetTop + dpf(bannerH) + dp(34), dpf(speedSize) + dp(10), 0)
+            setMargins(dp(12), gaugesBottom + dp(34), dp(12), 0)
         }
         conditionsChip.sizeDp(13f)
         statusChip.layoutParams = FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
-            val side = dpf(gauge) + dp(12)
-            setMargins(side, 0, side, dp(70) + insetBottom)
+            setMargins(dp(124), 0, dp(124), bottomRow + dpf(speedSize) + dp(8))
         }
     }
 
