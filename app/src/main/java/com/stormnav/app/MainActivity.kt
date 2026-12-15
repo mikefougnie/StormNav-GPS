@@ -273,6 +273,7 @@ class MainActivity : Activity(), LocationListener, TextToSpeech.OnInitListener {
         menuPanel = SidePanel(this)
         hudRoot.addView(menuPanel.root, FrameLayout.LayoutParams(-1, -1))
         searchPanel.onVisibilityChanged = { updateBackHandling() }
+        ui.post { handleIncomingIntent(intent) }
         menuPanel.onVisibilityChanged = { updateBackHandling() }
         if (!showGauges) leftColumn.visibility = View.GONE
         // targetSdk 35 draws edge-to-edge: keep the HUD clear of the status and navigation bars.
@@ -2914,6 +2915,62 @@ class MainActivity : Activity(), LocationListener, TextToSpeech.OnInitListener {
     override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
     override fun onProviderEnabled(provider: String) {}
     override fun onProviderDisabled(provider: String) {}
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingIntent(intent)
+    }
+
+    /**
+     * Another app (a text message, browser or maps link) hands StormNav an address or a point.
+     * It becomes a normal trip: coordinates go straight to goTo; a plain address is looked up first.
+     */
+    private fun handleIncomingIntent(incoming: android.content.Intent?) {
+        if (incoming?.action != android.content.Intent.ACTION_VIEW) return
+        val uri = incoming.data ?: return
+        val coordRx = Regex("^\\s*(-?\\d+(?:\\.\\d+)?)\\s*,\\s*(-?\\d+(?:\\.\\d+)?)\\s*$")
+        var text = ""
+        var coords: Pair<Double, Double>? = null
+        when (uri.scheme?.lowercase()) {
+            "geo" -> {
+                val spec = uri.schemeSpecificPart.substringBefore('?')
+                coordRx.matchEntire(spec)?.let { m -> coords = m.groupValues[1].toDouble() to m.groupValues[2].toDouble() }
+                text = uri.getQueryParameter("q") ?: ""
+                // geo:0,0?q=address means "find this address", not the point 0,0
+                if (coords == (0.0 to 0.0) && text.isNotBlank()) coords = null
+            }
+            "google.navigation" -> {
+                text = uri.getQueryParameter("q") ?: ""
+                coordRx.matchEntire(text)?.let { m -> coords = m.groupValues[1].toDouble() to m.groupValues[2].toDouble(); text = "" }
+            }
+            "http", "https" -> {
+                text = uri.getQueryParameter("daddr") ?: uri.getQueryParameter("q") ?: ""
+                coordRx.matchEntire(text)?.let { m -> coords = m.groupValues[1].toDouble() to m.groupValues[2].toDouble(); text = "" }
+                if (coords == null) {
+                    Regex("@(-?\\d+(?:\\.\\d+)?),(-?\\d+(?:\\.\\d+)?)").find(uri.toString())?.let { m ->
+                        coords = m.groupValues[1].toDouble() to m.groupValues[2].toDouble()
+                    }
+                }
+            }
+            else -> return
+        }
+        text = text.trim()
+        val point = coords
+        if (point != null) {
+            goTo(PlaceResult(text.ifBlank { "Shared location" }, "", point.first, point.second, if (text.isBlank()) PlaceKind.PIN else PlaceKind.ADDRESS))
+            return
+        }
+        if (text.isBlank()) return
+        Toast.makeText(this, "Finding $text…", Toast.LENGTH_SHORT).show()
+        thread {
+            val hit = runCatching { placeSearch.full(text, searchBias(), userTown).firstOrNull() }.getOrNull()
+            runOnUiThread {
+                if (hit != null) goTo(hit)
+                else Toast.makeText(this, "Couldn't find \"$text\". Try the full address.", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
     override fun onStart() { super.onStart(); mapView.onStart() }
     override fun onResume() {
         super.onResume(); mapView.onResume(); requestGpsIfPermitted(); updateScreenOn()
